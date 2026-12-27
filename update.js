@@ -5,10 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const Module = require('node:module');
 const { execFile } = require('node:child_process');
+const { createHash } = require('node:crypto');
 
 const BRANCH = 'main';
 const REPO = 'hdwy001/koishi-plugin-longwo';
 const RAW = `https://raw.githubusercontent.com/${REPO}`;
+// 第一个是 GitHub 官方地址，其余是第三方镜像。镜像的内容必须和网站给的校验值一致才能用
 const DEFAULT_SOURCES = [
   (ref, file) => `${RAW}/${ref}/${file}`,
   (ref, file) => `https://gh-proxy.com/${RAW}/${ref}/${file}`,
@@ -48,7 +50,15 @@ function readPackage(text) {
   return { version: pkg.version, files };
 }
 
-exports.createUpdater = ({ dir, getText, gitBin = 'git', sources = DEFAULT_SOURCES }) => {
+// 网站给的 { version, files: { 文件名: sha256 } }；格式不对就当没有
+function readManifest(m) {
+  const ok =
+    m && /^\d+\.\d+\.\d+$/.test(m.version) && m.files?.['package.json'] &&
+    Object.entries(m.files).every(([f, hash]) => FILE_RE.test(f) && /^[0-9a-f]{64}$/.test(hash));
+  return ok ? m : null;
+}
+
+exports.createUpdater = ({ dir, getText, getManifest, gitBin = 'git', sources = DEFAULT_SOURCES }) => {
   let preferredSource = 0;
   // 目录归别的用户所有时（Docker 里常见）git 会拒绝工作，这里只对插件目录放行
   const git = (...args) =>
@@ -101,22 +111,29 @@ exports.createUpdater = ({ dir, getText, gitBin = 'git', sources = DEFAULT_SOURC
   }
 
   async function viaDownload(checkOnly) {
-    const order = () => {
-      const idxs = [];
-      for (let i = 0; i < sources.length; i++) idxs.push((preferredSource + i) % sources.length);
-      return idxs;
+    let manifest = null;
+    try {
+      manifest = readManifest(await getManifest?.());
+    } catch {}
+    // 拿不到校验值时，只信 GitHub 官方地址，不用镜像
+    const usable = manifest ? sources : sources.slice(0, 1);
+    const verify = (file, text) => {
+      if (manifest && createHash('sha256').update(text).digest('hex') !== manifest.files[file])
+        throw fail('下载到的文件和网站给的校验值对不上，没有升级');
     };
     const fetchWithFallback = async (ref, file, validate) => {
       let invalidErr = null;
-      for (const idx of order()) {
+      for (let i = 0; i < usable.length; i++) {
+        const idx = (preferredSource + i) % usable.length;
         let text;
         try {
-          text = String(await getText(sources[idx](ref, file)));
+          text = String(await getText(usable[idx](ref, file)));
         } catch {
           continue;
         }
         try {
-          const parsed = validate ? validate(text) : text;
+          verify(file, text);
+          const parsed = validate(text);
           preferredSource = idx;
           return { text, parsed };
         } catch (err) {
@@ -124,11 +141,10 @@ exports.createUpdater = ({ dir, getText, gitBin = 'git', sources = DEFAULT_SOURC
         }
       }
       if (invalidErr) throw invalidErr;
-      throw fail('连不上 GitHub，稍后再试');
+      throw fail(manifest ? '连不上 GitHub，稍后再试' : '连不上 GitHub，网站也没给出校验值，为了安全没有使用镜像。稍后再试');
     };
     const from = localVersion();
-    const { parsed: latest } = await fetchWithFallback(BRANCH, 'package.json', readPackage);
-    const to = latest.version;
+    const to = manifest ? manifest.version : (await fetchWithFallback(BRANCH, 'package.json', readPackage)).parsed.version;
     if (!newer(to, from)) return { from, to: from, changed: false };
     // 文件都取自同一个版本标签，不会新旧混在一起
     const { text: pkgText, parsed: pkg } = await fetchWithFallback(`v${to}`, 'package.json', (t) => {
@@ -138,10 +154,7 @@ exports.createUpdater = ({ dir, getText, gitBin = 'git', sources = DEFAULT_SOURC
     });
     const files = [];
     for (const f of pkg.files.filter((x) => x !== 'package.json')) {
-      const { text } = await fetchWithFallback(`v${to}`, f, (t) => {
-        checkSource(f, t);
-        return t;
-      });
+      const { text } = await fetchWithFallback(`v${to}`, f, (t) => checkSource(f, t));
       files.push([f, text]);
     }
     if (checkOnly) return { from, to, changed: true };

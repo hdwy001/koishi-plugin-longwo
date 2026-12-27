@@ -251,7 +251,7 @@ exports.apply = (ctx, config) => {
         '没有网站账号的，在群里发会自动注册，名字先用群昵称，登录后可以改。这一项要站长开启。',
         '用 QQ 邮箱验证码登录过网站的，会按 QQ 号认出原来的账号。',
         '只用过 Discord、X、QQ 互联等方式的认不出来，请先照原来的方式登录，在个人页获取绑定码来绑定，不然会多出一个新账号。',
-        '管理员账号和已停用的账号不能用这种方式登录。',
+        '管理员账号要站长单独开启后才能用，已停用的账号不能用。',
         '只发你自己在登录页拿到的码。替别人发码，对方就会登录你的账号。',
       ].join('\n'),
     )
@@ -311,7 +311,8 @@ exports.apply = (ctx, config) => {
     );
 
   // ---------- 升级：只认管理员频道；从 GitHub 拉新版，然后重启 Koishi 生效 ----------
-  const updater = createUpdater({ dir: __dirname, getText: (url) => ctx.http.get(url, { responseType: 'text', timeout: 5000 }) });
+  // 校验值来自网站，代码可以来自镜像：两边对得上才会装
+  const updater = createUpdater({ dir: __dirname, getManifest: () => api('GET', '/release'), getText: (url) => ctx.http.get(url, { responseType: 'text', timeout: 5000 }) });
   let upgrading = false;
   ctx
     .command('longwo/升级', '把这个插件升级到 GitHub 上的最新版')
