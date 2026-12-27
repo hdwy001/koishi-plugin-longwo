@@ -193,6 +193,25 @@ exports.apply = (ctx, config) => {
     }),
   );
 
+  // 仓库地址在网站上只给成员看，所以只在配置的群里回答
+  const REPO_LANG = { zh: '简中版', tw: '繁中版', en: '英文版' };
+  ctx
+    .command('longwo/仓库 <插件名:text>', '查插件的仓库地址，有简中、繁中、英文版的分开列')
+    .example('仓库 Penumbra')
+    .action(
+      reply(async ({ session }, q) => {
+        if (!inGroup(session)) return '请在群里查询仓库。';
+        if (!q) return '用法：仓库 插件名';
+        const d = await api('GET', `/plugins?q=${encodeURIComponent(q.trim())}`);
+        const found = d.plugins.filter((p) => p.repos?.length).slice(0, 3);
+        if (!found.length) return `${d.plugins.length ? `「${d.plugins[0].name}」还没有登记仓库地址` : `插件库里没找到「${q}」`}。\n${d.url}`;
+        const lines = found.map((p) =>
+          [p.name, ...p.repos.map((r) => `· ${[REPO_LANG[r.lang], r.name].filter(Boolean).join(' ') || '仓库'}：${r.url}`)].join('\n'),
+        );
+        return `${lines.join('\n')}\n${d.url}`;
+      }),
+    );
+
   ctx.command('longwo/找mod <描述:text>', '用中文找 XMA 上的 mod').action(
     reply(async (_, q) => {
       if (!q) return '用法：找mod 猫魅 泳装';
@@ -219,6 +238,29 @@ exports.apply = (ctx, config) => {
       return `${h.at(session.userId)} 已绑定网站账号「${r.name}」。${r.note || ''}`;
     }),
   );
+
+  // ---------- 群里验证登录：登录码来自登录页，会话只发给拿码的那个浏览器 ----------
+  ctx
+    .command('longwo/登录 <登录码:string>', '用登录页上的登录码登录网站')
+    .usage(
+      [
+        '先在网站登录页点「获取登录码」，5 分钟内发到群里，也可以私聊发给 Bot。',
+        '要先绑定过网站账号。管理员账号不能用这种方式登录。',
+        '只发你自己在登录页拿到的码。替别人发码，对方就会登录你的账号。',
+      ].join('\n'),
+    )
+    .example('登录 K7M2XQ9P')
+    .action(
+      reply(async ({ session }, code) => {
+        if (!inGroup(session) && !session.isDirect) return '请在群里或私聊里发送登录码。';
+        if (!code) return '用法：登录 登录码（在网站登录页获取）';
+        const r = await api('POST', '/login', { platform: session.platform, uid: session.userId, code: String(code).trim() });
+        try {
+          await session.bot.deleteMessage?.(session.channelId, session.messageId);
+        } catch {}
+        return `${h.at(session.userId)} 已确认登录「${r.name}」，回到登录页会自动进入。`;
+      }),
+    );
 
   // ---------- 存图：发图时带上「存图 名字 #标签」，或回复一张图再发 ----------
   ctx
