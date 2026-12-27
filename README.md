@@ -29,6 +29,7 @@ npm install
 
 ```
 你的Koishi目录/external/longwo/index.js
+你的Koishi目录/external/longwo/update.js
 你的Koishi目录/external/longwo/package.json
 ```
 
@@ -64,6 +65,7 @@ npm install
 | `绑定 123456` | 绑定网站账号，未认证的账号直接通过认证 |
 | `登录 K7M2XQ9P` | 用网站登录页上的登录码登录，5 分钟内有效；群里或私聊都可以。要先绑定过账号，管理员账号不能用 |
 | `存图 名字 #标签1 #标签2` | 发图时带上，或回复一张图再发；默认存进成员相册，存公开相册写成 `存图 -p 名字 #标签`（`-p` 放在名字前面）。标签可以不写，最多 10 个、每个最多 24 字，存好后能在网站上改 |
+| `升级` / `升级 -c` | 把插件升级到 GitHub 上的最新版并重启 Koishi；`-c` 只看有没有新版。只在 adminChannels 里有效 |
 
 在群里发 `help 存图` 可以看到标签写法和例子。
 
@@ -71,8 +73,17 @@ npm install
 
 ## 更新插件
 
+`0.4.0` 起，在 adminChannels 里的管理群或私聊发 `升级` 就行：Bot 从 GitHub 拉取新版，检查没有语法错误后重启 Koishi，回来后报告结果。整个 Koishi 都会重启，其他插件也会跟着停几秒到几十秒。
+
+- adminChannels 里的每个人都能用这条指令，请只填信得过的管理群。
+- 文件夹是 `git clone` 来的、机器上也有 git，就用 git 更新；否则直接从 GitHub 按版本标签下载文件。
+- 插件文件手动改过时不会覆盖，会提示你到机器上处理。
+- 如果是 git 文件夹、但 Koishi 环境里没有 git（比如 Docker 镜像里没装），会改用下载。之后想手动 `git pull`，要先运行 `git fetch && git reset --hard origin/main`。
+
+第一次装 `0.4.0`，或者连不上 GitHub 时，仍然要手动更新：
+
 - **Git 安装方式**：在 `external/longwo/` 目录运行 `git pull`，然后重启 Koishi，配置不用重填。
-- **手动复制方式**：用新的 `index.js` 和 `package.json` 覆盖 `external/longwo/` 里的旧文件，重启 Koishi，配置不用重填。
+- **手动复制方式**：用新的 `index.js`、`update.js` 和 `package.json` 覆盖 `external/longwo/` 里的旧文件，重启 Koishi，配置不用重填。
 
 > 提示：存图标签由网站拆分，升级到 `0.2.0` 及以上版本前，请确认网站已先更新发布。`0.3.0` 的 `仓库` 和 `登录` 同样要先更新网站；`登录` 还要在网站后台「Bot 接入」里勾选「群里验证登录」，默认是关的。
 

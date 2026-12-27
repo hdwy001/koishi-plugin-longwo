@@ -4,6 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Schema, h } = require('koishi');
+const { createUpdater } = require('./update.js');
+const { version: RUNNING } = require('./package.json');
 
 exports.name = 'longwo';
 
@@ -16,7 +18,7 @@ exports.Config = Schema.object({
   adminChannels: Schema.array(String)
     .role('table')
     .default([])
-    .description('管理员频道（群或私聊），写成「平台:频道号」。待审核、退群提醒只发这里'),
+    .description('管理员频道（群或私聊），写成「平台:频道号」。待审核、退群提醒只发这里；「升级」指令也只在这里有效'),
   pollSeconds: Schema.natural().min(30).max(600).default(60).description('多久去网站检查一次新消息（秒）'),
   remindMinutes: Schema.array(Schema.natural()).default([60, 10]).description('日程开始前多少分钟提醒，留空就不提醒'),
   welcome: Schema.boolean().default(true).description('新人进群时发一条认证说明'),
@@ -290,6 +292,59 @@ exports.apply = (ctx, config) => {
         form.append('image', new Blob([file.data], { type: file.type || file.mime || 'image/png' }), 'image');
         const r = await api('POST', '/photos', form);
         return `已存进${r.visibility === 'public' ? '公开' : '成员'}相册：《${r.title}》${r.tags?.length ? `\n${r.tags.map((t) => `#${t}`).join(' ')}` : ''}\n${r.url}`;
+      }),
+    );
+
+  // ---------- 升级：只认管理员频道；从 GitHub 拉新版，然后重启 Koishi 生效 ----------
+  const updater = createUpdater({ dir: __dirname, getText: (url) => ctx.http.get(url, { responseType: 'text' }) });
+  let upgrading = false;
+  ctx
+    .command('longwo/升级', '把这个插件升级到 GitHub 上的最新版')
+    .option('check', '-c 只看有没有新版，不升级')
+    .usage(
+      [
+        '只在插件配置的管理员频道里有效。',
+        '有新版就拉取，然后自动重启 Koishi，Bot 会离线几秒到几十秒，重启后在这里报告结果。配置不会变。',
+        '只升级 Bot 插件，不会更新网站。',
+      ].join('\n'),
+    )
+    .example('升级')
+    .example('升级 -c')
+    .action(
+      reply(async ({ session, options }) => {
+        if (!config.adminChannels?.includes(`${session.platform}:${session.channelId}`)) return '升级只能在管理员频道里用。';
+        if (upgrading) return '正在升级，请稍等。';
+        upgrading = true;
+        try {
+          const r = await updater.run({ checkOnly: options.check });
+          if (options.check) {
+            if (r.changed) return `有新版：v${r.from} → v${r.to}。发「升级」安装。`;
+            return r.to === RUNNING ? `已经是最新版 v${RUNNING}。` : `v${r.to} 已经下载好，正在运行的还是 v${RUNNING}。发「升级」重启生效。`;
+          }
+          // 文件已是最新但还在跑旧版（比如手动 git pull 过），也重启一次
+          if (!r.changed && r.to === RUNNING) return `已经是最新版 v${RUNNING}。`;
+          logger.info('插件升级 v%s → v%s', RUNNING, r.to);
+          const loader = ctx.get ? ctx.get('loader') : ctx.loader;
+          if (typeof loader?.fullReload !== 'function' || typeof process.send !== 'function')
+            return `已下载 v${r.to}，请手动重启 Koishi 生效。`;
+          await session.send(`已下载 v${r.to}，正在重启 Koishi…`);
+          save();
+          // Koishi 重启、Bot 重新上线后，由它自己把这句话发回原来的频道
+          loader.envData.message = {
+            sid: session.sid,
+            channelId: session.channelId,
+            guildId: session.guildId,
+            content: `longwo 插件已从 v${RUNNING} 升级到 v${r.to}。`,
+          };
+          loader.fullReload();
+          return '';
+        } catch (err) {
+          if (err.expected) throw err;
+          logger.warn('升级失败：%s', err.message);
+          return '升级失败，原因写在 Koishi 日志里。';
+        } finally {
+          upgrading = false;
+        }
       }),
     );
 
