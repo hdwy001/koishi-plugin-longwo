@@ -243,11 +243,14 @@ exports.apply = (ctx, config) => {
 
   // ---------- 群里验证登录：登录码来自登录页，会话只发给拿码的那个浏览器 ----------
   ctx
-    .command('longwo/登录 <登录码:string>', '用登录页上的登录码登录网站')
+    .command('longwo/登录 <登录码:string>', '用登录页上的登录码登录网站，没有账号会自动注册', { authority: 0 })
     .usage(
       [
-        '先在网站登录页点「获取登录码」，5 分钟内发到群里，也可以私聊发给 Bot。',
-        '要先绑定过网站账号。管理员账号不能用这种方式登录。',
+        '先在网站登录页点「获取登录码」，5 分钟内发到群里。已有账号的也可以私聊发给 Bot。',
+        '没有网站账号的，在群里发会自动注册，名字先用群昵称，登录后可以改。这一项要站长开启。',
+        '用 QQ 邮箱验证码登录过网站的，会按 QQ 号认出原来的账号。',
+        '只用过 Discord、X、QQ 互联等方式的认不出来，请先照原来的方式登录，在个人页获取绑定码来绑定，不然会多出一个新账号。',
+        '管理员账号和已停用的账号不能用这种方式登录。',
         '只发你自己在登录页拿到的码。替别人发码，对方就会登录你的账号。',
       ].join('\n'),
     )
@@ -256,10 +259,19 @@ exports.apply = (ctx, config) => {
       reply(async ({ session }, code) => {
         if (!inGroup(session) && !session.isDirect) return '请在群里或私聊里发送登录码。';
         if (!code) return '用法：登录 登录码（在网站登录页获取）';
-        const r = await api('POST', '/login', { platform: session.platform, uid: session.userId, code: String(code).trim() });
+        const r = await api('POST', '/login', {
+          platform: session.platform,
+          uid: session.userId,
+          code: String(code).trim(),
+          register: Boolean(inGroup(session)), // 只有在指定的群里才能注册，私聊不行
+          nickname: session.author?.nick || session.author?.name || session.username || '',
+        });
         try {
           await session.bot.deleteMessage?.(session.channelId, session.messageId);
         } catch {}
+        if (r.registered)
+          return `${h.at(session.userId)} 已注册新账号「${r.name}」${r.verified ? '并通过成员认证' : ''}，回到登录页会自动进入。名字可以在个人页改，建议顺便设置密码。`;
+        if (r.linked) return `${h.at(session.userId)} 认出了你原来的账号「${r.name}」，已绑定，回到登录页会自动进入。`;
         return `${h.at(session.userId)} 已确认登录「${r.name}」，回到登录页会自动进入。`;
       }),
     );
@@ -352,6 +364,12 @@ exports.apply = (ctx, config) => {
   ctx.on('guild-member-added', async (session) => {
     if (!config.welcome || !inGroup(session)) return;
     const site = config.endpoint.replace(/\/api\/bot\/?$/, '');
+    // 开了自动注册时，新人直接发登录码就行，不用先注册再绑定
+    const { features = {} } = await api('GET', '/ping').catch(() => ({}));
+    if (features.login && features.register) {
+      await session.send(`${h.at(session.userId)} 欢迎！打开 ${site} 的登录页，点「获取登录码」，把它给出的那句话发到群里，就会自动注册并登录。`);
+      return;
+    }
     await session.send(
       `${h.at(session.userId)} 欢迎！在 ${site} 登录后，到个人页点「获取绑定码」，然后在群里发「绑定 绑定码」，就能直接通过成员认证。`,
     );
