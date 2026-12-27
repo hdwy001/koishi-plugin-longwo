@@ -46,6 +46,7 @@ exports.apply = (ctx, config) => {
   const headers = { Authorization: `Bearer ${config.token}` };
   const groups = new Set(config.groups || []);
   const inGroup = (session) => session.guildId && groups.has(`${session.platform}:${session.guildId}`);
+  const nickOf = (session) => session.author?.nick || session.author?.name || session.username || '';
   const stateFile = path.join(ctx.baseDir, 'data', 'longwo-bot.json');
 
   // 出错时把网站返回的中文提示交给用户
@@ -227,14 +228,14 @@ exports.apply = (ctx, config) => {
   );
 
   // ---------- 绑定与认证 ----------
-  ctx.command('longwo/绑定 <绑定码:string>', '绑定网站账号（在网站个人页获取绑定码）').action(
+  ctx.command('longwo/绑定 [绑定码:string]', '绑定网站账号，没有账号会自动注册。只用过 Discord、X、QQ 互联登录的要带上个人页的绑定码').action(
     reply(async ({ session }, code) => {
       if (!inGroup(session)) return '请在群里发送绑定码。';
-      if (!code) return '用法：绑定 123456（绑定码在网站个人页获取）';
-      const r = await api('POST', '/link', { platform: session.platform, uid: session.userId, code: String(code).trim() });
+      const r = await api('POST', '/link', { platform: session.platform, uid: session.userId, code: String(code || '').trim(), nickname: nickOf(session), register: true });
       try {
         await session.bot.deleteMessage?.(session.channelId, session.messageId);
       } catch {}
+      if (r.registered) return `${h.at(session.userId)} 已注册新账号「${r.name}」并绑定。要上网站时，在登录页点「获取登录码」，发到群里就能登录。`;
       if (r.verified) return `${h.at(session.userId)} 绑定成功，「${r.name}」已通过成员认证，刷新网站就能看到成员相册了。`;
       if (r.already_verified) return `${h.at(session.userId)} 已绑定网站账号「${r.name}」。`;
       return `${h.at(session.userId)} 已绑定网站账号「${r.name}」。${r.note || ''}`;
@@ -264,7 +265,7 @@ exports.apply = (ctx, config) => {
           uid: session.userId,
           code: String(code).trim(),
           register: Boolean(inGroup(session)), // 只有在指定的群里才能注册，私聊不行
-          nickname: session.author?.nick || session.author?.name || session.username || '',
+          nickname: nickOf(session),
         });
         try {
           await session.bot.deleteMessage?.(session.channelId, session.messageId);
@@ -282,7 +283,7 @@ exports.apply = (ctx, config) => {
     .option('public', '-p 存进公开相册，要写在名字前面')
     .usage(
       [
-        '发图时带上这条指令，或者回复一张图再发。一次存一张，要先绑定网站账号。',
+        '发图时带上这条指令，或者回复一张图再发。一次存一张。用 QQ 邮箱登录过网站的会自动绑定，没有账号的会自动注册；只用过 Discord、X、QQ 互联登录的要先绑定。',
         '标签：在名字后面写 #标签，多个用空格隔开，可以不写。最多 10 个，每个最多 24 字。',
         '不写名字会存成「群里存的图」。名字和标签存好后都能在网站上改。',
       ].join('\n'),
@@ -299,11 +300,13 @@ exports.apply = (ctx, config) => {
         const form = new FormData();
         form.append('platform', session.platform);
         form.append('uid', session.userId);
+        form.append('nickname', nickOf(session));
+        form.append('register', 'true');
         form.append('title', cleanCaption(title));
         form.append('visibility', options.public ? 'public' : 'members');
         form.append('image', new Blob([file.data], { type: file.type || file.mime || 'image/png' }), 'image');
         const r = await api('POST', '/photos', form);
-        return `已存进${r.visibility === 'public' ? '公开' : '成员'}相册：《${r.title}》${r.tags?.length ? `\n${r.tags.map((t) => `#${t}`).join(' ')}` : ''}\n${r.url}`;
+        return `已存进${r.visibility === 'public' ? '公开' : '成员'}相册：《${r.title}》${r.tags?.length ? `\n${r.tags.map((t) => `#${t}`).join(' ')}` : ''}\n${r.url}${r.registered ? `\n已为你注册网站账号「${r.name}」，在登录页点「获取登录码」发到群里就能登录。` : ''}`;
       }),
     );
 
