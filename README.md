@@ -76,7 +76,7 @@ npm install
 `0.4.0` 起，在 adminChannels 里的管理群或私聊发 `升级` 就行：Bot 从 GitHub 拉取新版，检查没有语法错误后重启 Koishi，回来后报告结果。整个 Koishi 都会重启，其他插件也会跟着停几秒到几十秒。
 
 - adminChannels 里的每个人都能用这条指令，请只填信得过的管理群。
-- 文件夹是 `git clone` 来的、机器上也有 git，就用 git 更新；否则直接从 GitHub 按版本标签下载文件。
+- 文件夹是 `git clone` 来的、机器上也有 git，就用 git 更新；否则直接从 GitHub（内置多镜像自动回退）按版本标签下载文件。
 - 插件文件手动改过时不会覆盖，会提示你到机器上处理。
 - 如果是 git 文件夹、但 Koishi 环境里没有 git（比如 Docker 镜像里没装），会改用下载。之后想手动 `git pull`，要先运行 `git fetch && git reset --hard origin/main`。
 

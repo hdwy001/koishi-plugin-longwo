@@ -311,7 +311,7 @@ exports.apply = (ctx, config) => {
     );
 
   // ---------- 升级：只认管理员频道；从 GitHub 拉新版，然后重启 Koishi 生效 ----------
-  const updater = createUpdater({ dir: __dirname, getText: (url) => ctx.http.get(url, { responseType: 'text' }) });
+  const updater = createUpdater({ dir: __dirname, getText: (url) => ctx.http.get(url, { responseType: 'text', timeout: 5000 }) });
   let upgrading = false;
   ctx
     .command('longwo/升级', '把这个插件升级到 GitHub 上的最新版')
