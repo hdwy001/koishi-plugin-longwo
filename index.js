@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Schema, h } = require('koishi');
 const { createUpdater } = require('./update.js');
+const { createTweets } = require('./tweet.js');
 const { version: RUNNING } = require('./package.json');
 
 exports.name = 'longwo';
@@ -373,6 +374,15 @@ exports.apply = (ctx, config) => {
         }
       }),
     );
+
+  // ---------- X 推文：不用发指令，群里出现链接就展开 ----------
+  const tweets = createTweets({ h, api, logger, fmtTime });
+  // 放在最前面并且不等结果，不影响其他指令和插件
+  ctx.middleware((session, next) => {
+    if (inGroup(session) && session.userId !== session.selfId)
+      tweets.handle(session).catch((err) => logger.warn('解析推文失败：%s', err.message));
+    return next();
+  }, true);
 
   // ---------- 进群、退群 ----------
   ctx.on('guild-member-added', async (session) => {
