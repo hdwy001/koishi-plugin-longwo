@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-longwo",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "longwo.me 群 Bot：新图/公告/日程通知、日程提醒、查询、群里绑定认证、验证登录、存图",
   "main": "index.js",
   "files": [

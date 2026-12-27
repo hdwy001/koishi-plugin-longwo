@@ -50,9 +50,9 @@ exports.apply = (ctx, config) => {
   const stateFile = path.join(ctx.baseDir, 'data', 'longwo-bot.json');
 
   // 出错时把网站返回的中文提示交给用户
-  async function api(method, p, body) {
+  async function api(method, p, body, opts) {
     try {
-      return method === 'GET' ? await ctx.http.get(base + p, { headers }) : await ctx.http.post(base + p, body, { headers });
+      return method === 'GET' ? await ctx.http.get(base + p, { headers, ...opts }) : await ctx.http.post(base + p, body, { headers });
     } catch (err) {
       const data = err?.response?.data;
       const msg = (data && typeof data === 'object' && data.error) || '网站暂时连不上，稍后再试';
@@ -175,6 +175,16 @@ exports.apply = (ctx, config) => {
       const { photo } = await api('GET', '/photos/random');
       if (!photo) return '公开相册还没有照片。';
       return h('message', [h.image(photo.image), h.text(`《${photo.title}》 ${photo.uploader}\n${photo.url}`)]);
+    }),
+  );
+
+  ctx.command('longwo/随机成员图', '随机看一张成员相册的图（不含 NSFW），只能在群里用').action(
+    reply(async ({ session }) => {
+      if (!inGroup(session)) return '请在群里看成员图。';
+      const { photo } = await api('GET', '/photos/random-member');
+      if (!photo) return '成员相册里还没有能发的照片。';
+      const data = await api('GET', `/photos/member/${photo.id}/image`, null, { responseType: 'arraybuffer' });
+      return h('message', [h.image(data, photo.mime), h.text(`《${photo.title}》 ${photo.uploader}\n${photo.url}`)]);
     }),
   );
 
